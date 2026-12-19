@@ -1,4 +1,3 @@
 https://www.github.com/
 https://www.google.com/
-invalid-url
 https://profile-v3.intra.42.fr/
