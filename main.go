@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -91,8 +92,23 @@ func validateURL(s string) error {
 	return nil
 }
 
+func getResponse(req *http.Request, result *Result, client *http.Client) {
+	start := time.Now()
+	response, err := client.Do(req)
+	elapsed := time.Since(start)
+	result.Duration = elapsed
+
+	if err != nil {
+		result.Err = fmt.Errorf("Client failed to send request: %w", err)
+	}
+	result.StatusCode = response.Status
+	response.Body.Close()
+}
+
 func getResponses(results []*Result) {
+	grp := sync.WaitGroup{}
 	client := &http.Client{Timeout: 5 * time.Second}
+	buffChannel := make(chan Result, 5)
 	for i := range results {
 		err := validateURL(results[i].URL)
 		if err == nil {
@@ -101,23 +117,16 @@ func getResponses(results []*Result) {
 				results[i].Err = fmt.Errorf("Failed to create request: %w", err)
 				continue
 			}
-			start := time.Now()
-			response, err := client.Do(req)
-			elapsed := time.Since(start)
-			results[i].Duration = elapsed
-
-			if err != nil {
-				results[i].Err = fmt.Errorf("Client failed to send request: %w", err)
-				continue
-			}
-			results[i].StatusCode = response.Status
-			response.Body.Close()
+			grp.Go(func() {
+				getResponse(req, results[i], client)
+			})
 
 		} else {
 			results[i].Err = err
 		}
 
 	}
+	grp.Wait()
 }
 
 func main() {
@@ -126,7 +135,9 @@ func main() {
 		fmt.Println("Failed to load URLS from file: ", err)
 		return
 	}
+	start := time.Now()
 	getResponses(results)
+	fmt.Println("Total execution:", time.Since(start))
 	for i := range results {
 		fmt.Println("----Request----")
 		if results[i].Err == nil {
